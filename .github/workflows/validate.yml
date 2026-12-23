@@ -69,6 +69,14 @@ jobs:
         run: node tests/test_monitoring_ui.cjs
       - name: Test player UI toggle behavior
         run: node tests/test_player_ui.cjs
+      - name: Test chunk selection and LevelDB world copies
+        run: |
+          bash -n install-chunks.sh
+          python3 -m venv "$RUNNER_TEMP/chunks"
+          sed -n '/^amulet-leveldb==/p' install-chunks.sh > "$RUNNER_TEMP/chunks.txt"
+          "$RUNNER_TEMP/chunks/bin/python" -m pip install --no-deps --require-hashes -r "$RUNNER_TEMP/chunks.txt"
+          "$RUNNER_TEMP/chunks/bin/python" -c 'from leveldb import LevelDB'
+          "$RUNNER_TEMP/chunks/bin/python" tests/test_chunks.py
       - name: Test read-only Bedrock world seed parser
         run: python3 tests/test_world_seed.py
       - name: Test optional world creation seeds and API

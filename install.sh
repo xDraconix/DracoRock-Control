@@ -45,12 +45,7 @@ install_dependencies() {
 install_dependencies
 # Optional native extension. Keep the standard panel install independent of PyPI.
 if [[ "${DRACOROCK_CHUNKS:-0}" == 1 ]]; then
-  apt-get install -y --no-install-recommends python3-venv python3-dev build-essential clang
-  python3 -m venv /opt/dracorock-chunks
-  /opt/dracorock-chunks/bin/python -I -m pip install --no-deps --require-hashes -r /dev/stdin <<'REQ'
-amulet-leveldb==1.0.7 --hash=sha256:efa2361225f4092016b6250c84b62f6220d89a6f2c78db94cd7ae798866e7d3e
-REQ
-  /opt/dracorock-chunks/bin/python -I -c 'from leveldb import LevelDB'
+  bash "$ROOT/install-chunks.sh"
 fi
 # Runtime console directory uses the mcserver group even before Minecraft is
 # installed. Create the service identity now; the web wizard installs the
