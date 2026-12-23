@@ -103,3 +103,11 @@ jobs:
           VERSION=$(cat VERSION)
           unzip -tq "dist/Bedrock-Control-PRO-v${VERSION}-Release.zip"
           unzip -p "dist/Bedrock-Control-PRO-v${VERSION}-Release.zip" "bedrock-control-pro-${VERSION}-installer/VERSION" | grep -qx "$VERSION"
+
+  bundled-leveldb:
+    runs-on: ubuntu-latest
+    container: debian:13-slim
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y --no-install-recommends python3 libstdc++6
+      - run: python3 -I tests/test_bundled_leveldb.py

@@ -65,6 +65,11 @@ with tempfile.TemporaryDirectory() as tmp:
         candidates = list((root/'unpacked').glob('*/VERSION'))
         assert len(candidates) == 1, 'Expected exactly one installer in release ZIP'
         source = candidates[0].parent
+        manager = (source/'system/usr-local-sbin/bedrock-world-manager').read_text()
+        wheels = list((source/'app/public/assets').glob('amulet_leveldb-*.whl'))
+        assert len(wheels) == 1, 'Expected one bundled LevelDB wheel'
+        wheel = wheels[0]
+        assert wheel.name in manager and hashlib.sha256(wheel.read_bytes()).hexdigest() in manager, 'LevelDB wheel mismatch'
     else:
         assert len(sys.argv) == 1
         source = root/'candidate'

@@ -451,19 +451,54 @@ def chunks(raw):
         except BlockingIOError:
             fail('Chunk-Manager beschäftigt')
         offline()
-        python='/opt/dracorock-chunks/bin/python'
-        if not os.path.isfile(python):
-            fail('Chunk-Modul fehlt. Siehe docs/chunks.md')
+        python,driver=chunk_runtime()
         if 'confirm' in data:
             safe_world(data["name"])
             job=subprocess.run(["/usr/local/sbin/dracorock-backup-manager","world",data["name"]],capture_output=True)
             if job.returncode or not json.loads(job.stdout).get("worlds"):
                 fail("Backup fehlgeschlagen")
-        chunk_worker(python,raw)
+        chunk_worker(python,raw,driver)
 
-def chunk_worker(python,raw):
-    result=subprocess.run(['/usr/sbin/runuser','-u','mcserver','--',python,'-I',__file__,'chunk-worker',raw],
-                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+WHEEL="amulet_leveldb-1.0.7-cp313-cp313-linux_x86_64.whl"
+WHEEL_SHA256="97c80039431fc5e66d344b306be5f455e5923e9582c10df12d272ba935cd6225"
+ASSETS=pathlib.Path("/opt/bedrock-control-pro/public/assets")
+LEGACY_PYTHON="/opt/dracorock-chunks/bin/python"
+
+def checked_wheel(stream):
+    data=stream.read(1024*1024)
+    if hashlib.sha256(data).hexdigest()!=WHEEL_SHA256:
+        fail("LevelDB-Treiber beschädigt. Bitte Panel-Installation prüfen.")
+    return data
+
+def chunk_runtime():
+    import sysconfig
+    if sysconfig.get_config_var("SOABI")=="cpython-313-x86_64-linux-gnu":
+        try:
+            with (ASSETS/WHEEL).open("rb") as stream:
+                return "/usr/bin/python3",checked_wheel(stream)
+        except FileNotFoundError:
+            pass
+    if os.path.isfile(LEGACY_PYTHON):
+        return LEGACY_PYTHON,None
+    fail("Kein passender LevelDB-Treiber. Bitte install-chunks.sh aus dem Release ausführen.")
+
+def load_bundled(stream):
+    # Only the unprivileged mcserver process loads native code.
+    import io, importlib.util
+    with zipfile.ZipFile(io.BytesIO(checked_wheel(stream))) as wheel:
+        blob=wheel.read("leveldb/_leveldb.cpython-313-x86_64-linux-gnu.so")
+    with tempfile.TemporaryDirectory() as tmp:
+        path=pathlib.Path(tmp)/"_leveldb.so"
+        path.write_bytes(blob)
+        spec=importlib.util.spec_from_file_location("_leveldb",path)
+        module=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules["leveldb"]=module
+
+def chunk_worker(python,raw,driver):
+    action="chunk-bundled" if driver else "chunk-worker"
+    result=subprocess.run(['/usr/sbin/runuser','-u','mcserver','--',python,'-I',__file__,action,raw],
+                          input=driver,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
     if not result.stdout:
         fail('Chunk-Modul oder Datenbank nicht lesbar')
     sys.stdout.buffer.write(result.stdout)
@@ -473,7 +508,9 @@ def chunk_worker(python,raw):
 if __name__=='__main__':
     if len(sys.argv)==3 and sys.argv[1]=='chunks':
         chunks(sys.argv[2])
-    if len(sys.argv)==3 and sys.argv[1]=='chunk-worker' and os.getuid()!=0:
+    if len(sys.argv)==3 and sys.argv[1] in ('chunk-worker','chunk-bundled') and os.getuid()!=0:
+        if sys.argv[1]=='chunk-bundled':
+            load_bundled(sys.stdin.buffer)
         chunk_copy(json.loads(sys.argv[2]))
         sys.exit(0)
     if len(sys.argv)==2 and sys.argv[1]=='list':listing()
