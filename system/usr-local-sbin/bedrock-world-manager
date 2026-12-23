@@ -376,9 +376,10 @@ def prune(path,data,stamp):
                 (remove_ids if target else keep_ids).update(v[i:i+8] for i in range(0,len(v),8))
             elif len(k) in (width+1,width+2) and k[:width] in victims:
                 tag=k[width]
+                # 0x77 stores per-chunk structure bounding volumes.
                 if not ((len(k)==width+2 and tag==47) or
-                        (len(k)==width+1 and (43<=tag<=65 or tag==118))):
-                    fail('Unbekannter Chunk-Datensatz. Abbruch.')
+                        (len(k)==width+1 and (43<=tag<=65 or tag in (118,0x77)))):
+                    fail(f'Unbekannter Chunk-Datensatz 0x{tag:02X}. Abbruch.')
                 keys.add(k)
         keys.update(b'actorprefix'+uid for uid in remove_ids-keep_ids)
         for k,v in db.iterate():
