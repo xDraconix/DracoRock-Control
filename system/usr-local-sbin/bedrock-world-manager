@@ -305,7 +305,177 @@ def export_start(name,fmt):
         fail('Export konnte nicht gestartet werden: '+r.stderr[:300])
     print(json.dumps({'ok':True,'job_id':job,'message':'Export wird im Hintergrund vorbereitet.'},ensure_ascii=False))
 
+# Chunk operations always work on a disposable offline copy as mcserver.
+import hashlib, struct
+
+def zone_test(x,z,zone,protect):
+    shape,a,b,r=zone
+    if shape=='chunk':
+        return (x,z)==(a//16,b//16)
+    def distance(c,p):
+        edges=(16*c-p,16*c+15-p)
+        return max(map(abs,edges)) if not protect else max(0,edges[0],-edges[1])
+    dx,dz=distance(x,a),distance(z,b)
+    return dx*dx+dz*dz<=r*r if shape=='circle' else max(dx,dz)<=r
+
+def parse_plan(data):
+    dim,mode,zones=data['dim'],data['mode'],data['zones']
+    if type(dim)!=int or dim not in (0,1,2) or mode not in ('inside','outside'):
+        raise ValueError
+    if not isinstance(zones,list) or not 1<=len(zones)<=64:
+        raise ValueError
+    for shape,x,z,r in zones:
+        if shape not in ('circle','square','chunk') or any(type(n)!=int for n in (x,z,r)):
+            raise ValueError
+        if max(abs(x),abs(z))>30000000 or not 0<=r<=30000000:
+            raise ValueError
+    return dim,mode,zones
+
+def digest_record(h,k,v):
+    h.update(struct.pack('<II',len(k),len(v)))
+    h.update(k)
+    h.update(v)
+
+def prune(path,data,stamp):
+    from leveldb import LevelDB
+    dim,mode,zones=parse_plan(data)
+    protect=mode=='outside'
+    db=LevelDB(str(path))
+    expected=hashlib.sha256()
+    try:
+        width=12 if dim else 8
+        chunks=set()
+        victims=set()
+        for k in db.keys():
+            if len(k)==width+1 and k[-1] in (44,118) and (not dim or struct.unpack_from('<i',k,8)[0]==dim):
+                chunks.add(k[:-1])
+                if len(chunks)>250000:
+                    fail('Limit: 250000 Chunks')
+        points=[]
+        for prefix in sorted(chunks):
+            x,z=struct.unpack_from('<ii',prefix)
+            remove=any(zone_test(x,z,q,protect) for q in zones)!=protect
+            if remove:
+                victims.add(prefix)
+            points.append([x,z,int(remove)])
+        token=hashlib.sha256(json.dumps([stamp,dim,mode,zones,points],separators=(',',':')).encode()).hexdigest()
+        if 'confirm' not in data:
+            return dict(points=points,token=token,count=len(victims))
+        if data['confirm']!=token or not victims or len(victims)==len(chunks):
+            fail('Auswahl ungültig oder Welt verändert. Vorschau erneuern.')
+        remove_ids=set()
+        keep_ids=set()
+        keys=set()
+        for k,v in db.iterate():
+            if k.startswith(b'digp') and len(k) in (12,16):
+                if len(v)%8:
+                    fail('Ungültiger Entity-Index')
+                target=k[4:] in victims
+                if target:
+                    keys.add(k)
+                (remove_ids if target else keep_ids).update(v[i:i+8] for i in range(0,len(v),8))
+            elif len(k) in (width+1,width+2) and k[:width] in victims:
+                tag=k[width]
+                if not ((len(k)==width+2 and tag==47) or
+                        (len(k)==width+1 and (43<=tag<=65 or tag==118))):
+                    fail('Unbekannter Chunk-Datensatz. Abbruch.')
+                keys.add(k)
+        keys.update(b'actorprefix'+uid for uid in remove_ids-keep_ids)
+        for k,v in db.iterate():
+            if k not in keys:
+                digest_record(expected,k,v)
+        for k in keys:
+            if k in db:
+                del db[k]
+    finally:
+        db.close()
+    check=LevelDB(str(path))
+    try:
+        actual=hashlib.sha256()
+        for k,v in check.iterate():
+            digest_record(actual,k,v)
+        if actual.digest()!=expected.digest():
+            fail('Datenbankprüfung fehlgeschlagen')
+    finally:
+        check.close()
+    return dict(count=len(victims))
+
+def fingerprint(root):
+    h=hashlib.sha256()
+    for p in sorted(root.rglob('*')):
+        if p.is_file():
+            with p.open('rb') as f:
+                digest_record(h,os.fsencode(p.relative_to(root)),hashlib.file_digest(f,'sha256').digest())
+    return h.hexdigest()
+
+def chunk_copy(data):
+    parse_plan(data)
+    src=safe_world(data['name'])
+    if WORLDS.is_symlink() or not (src/'db/CURRENT').is_file():
+        fail('Ungültige Welt')
+    _,size=inspect_tree(src)
+    if shutil.disk_usage(BASE).free<size*3+128*1024**2:
+        fail('Zu wenig freier Speicher')
+    offline()
+    stamp=fingerprint(src)
+    with tempfile.TemporaryDirectory(dir=BASE,prefix='.chunks-') as temp:
+        stage=pathlib.Path(temp)/'world'
+        shutil.copytree(src,stage,symlinks=True)
+        inspect_tree(stage)
+        if fingerprint(stage)!=stamp:
+            fail('Kopie inkonsistent')
+        result=prune(stage/'db',data,stamp)
+        offline()
+        if fingerprint(src)!=stamp:
+            fail('Quelle verändert')
+        if 'confirm' in data:
+            target='Chunks-'+uuid.uuid4().hex[:12]
+            os.rename(stage,WORLDS/target)
+            result['target']=target
+        print(json.dumps(result,separators=(',',':')))
+
+def chunks(raw):
+    import fcntl
+    if len(raw)>16384:
+        fail('Anfrage zu groß')
+    try:
+        data=json.loads(raw)
+        parse_plan(data)
+        if not valid_name(data['name']):
+            raise ValueError
+    except (ValueError,TypeError,KeyError):
+        fail('Ungültiger Plan')
+    with open('/run/dracorock-chunks.lock','a') as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            fail('Chunk-Manager beschäftigt')
+        offline()
+        python='/opt/dracorock-chunks/bin/python'
+        if not os.path.isfile(python):
+            fail('Chunk-Modul fehlt. Siehe docs/chunks.md')
+        if 'confirm' in data:
+            safe_world(data["name"])
+            job=subprocess.run(["/usr/local/sbin/dracorock-backup-manager","world",data["name"]],capture_output=True)
+            if job.returncode or not json.loads(job.stdout).get("worlds"):
+                fail("Backup fehlgeschlagen")
+        chunk_worker(python,raw)
+
+def chunk_worker(python,raw):
+    result=subprocess.run(['/usr/sbin/runuser','-u','mcserver','--',python,'-I',__file__,'chunk-worker',raw],
+                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+    if not result.stdout:
+        fail('Chunk-Modul oder Datenbank nicht lesbar')
+    sys.stdout.buffer.write(result.stdout)
+    sys.exit(result.returncode)
+
+
 if __name__=='__main__':
+    if len(sys.argv)==3 and sys.argv[1]=='chunks':
+        chunks(sys.argv[2])
+    if len(sys.argv)==3 and sys.argv[1]=='chunk-worker' and os.getuid()!=0:
+        chunk_copy(json.loads(sys.argv[2]))
+        sys.exit(0)
     if len(sys.argv)==2 and sys.argv[1]=='list':listing()
     elif len(sys.argv)==3 and sys.argv[1]=='select':select(sys.argv[2])
     elif len(sys.argv) in (3,4) and sys.argv[1]=='create':create(sys.argv[2],sys.argv[3] if len(sys.argv)==4 else '')

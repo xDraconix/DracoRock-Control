@@ -43,6 +43,10 @@ install_dependencies() {
   fi
 }
 install_dependencies
+# Optional native extension. Keep the standard panel install independent of PyPI.
+if [[ "${DRACOROCK_CHUNKS:-0}" == 1 ]]; then
+  bash "$ROOT/install-chunks.sh"
+fi
 # Runtime console directory uses the mcserver group even before Minecraft is
 # installed. Create the service identity now; the web wizard installs the
 # server files later and must not overwrite an existing installation.

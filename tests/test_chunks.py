@@ -1,0 +1,56 @@
+import pathlib, runpy, struct, tempfile, unittest, contextlib, io
+from unittest.mock import patch
+try:
+    from leveldb import LevelDB
+except ImportError:
+    LevelDB=None
+
+m=runpy.run_path(str(pathlib.Path(__file__).resolve().parents[1]/'system/usr-local-sbin/bedrock-world-manager'))
+pack=lambda *n:struct.pack('<'+'i'*len(n),*n)
+
+class Chunks(unittest.TestCase):
+    def test_bounds(self):
+        test=m['zone_test']
+        self.assertTrue(test(-1,0,['square',0,0,1],True))
+        self.assertFalse(test(-1,0,['square',0,0,1],False))
+        self.assertFalse(test(-1,-1,['circle',0,0,1],True))
+        self.assertTrue(test(-1,-1,['chunk',-16,-1,0],False))
+        for dim in [True,-1,3]:
+            with self.assertRaises(ValueError):
+                m['parse_plan'](dict(dim=dim,mode='inside',zones=[['chunk',0,0,0]]))
+
+    @unittest.skipUnless(LevelDB,'install amulet-leveldb')
+    def test_world(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            src=root/'worlds'/'Test'
+            src.mkdir(parents=True)
+            (src/'level.dat').write_bytes(b'test')
+            a,b,c=pack(0,0),pack(-1,2),pack(-1,2,1)
+            uid=b'12345678'
+            shared=b'87654321'
+            keep={a+b',':b'v',c+b',':b'v',b'digp'+c:shared,b'actorprefix'+shared:b'entity',b'~local_player':b'p'}
+            records={**keep,b+b',':b'v',b+b'/\xff':b'sub',b'digp'+b:uid+shared,b'actorprefix'+uid:b'e'}
+            db=LevelDB(str(src/'db'),True)
+            for k,v in records.items():
+                db[k]=v
+            db.close()
+            before=m['fingerprint'](src)
+            def run(**extra):
+                out=io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    m['chunk_copy'](dict(name='Test',mode='outside',zones=[['chunk',0,0,0]],dim=0,**extra))
+                return m['json'].loads(out.getvalue())
+            with patch.dict(m['chunk_copy'].__globals__,BASE=root,WORLDS=src.parent,offline=lambda:None):
+                plan=run()
+                self.assertEqual(plan['count'],1)
+                with self.assertRaises(SystemExit):
+                    run(confirm='stale')
+                result=run(confirm=plan['token'])
+                self.assertEqual(m['fingerprint'](src),before)
+                db=LevelDB(str(src.parent/result['target']/'db'))
+                self.assertEqual(dict(db.iterate()),keep)
+                db.close()
+
+if __name__=='__main__':
+    unittest.main()
