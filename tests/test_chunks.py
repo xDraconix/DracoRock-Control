@@ -20,6 +20,26 @@ class Chunks(unittest.TestCase):
                 m['parse_plan'](dict(dim=dim,mode='inside',zones=[['chunk',0,0,0]]))
 
     @unittest.skipUnless(LevelDB,'install amulet-leveldb')
+    def test_unknown_record_aborts_before_deletion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=pathlib.Path(tmp)/'db'
+            a,b=pack(0,0),pack(1,0)
+            records={a+b',':b'v',b+b',':b'v',b+bytes([0x77]):b'structure',b+bytes([0xfe]):b'unknown'}
+            db=LevelDB(str(path),True)
+            for k,v in records.items():
+                db[k]=v
+            db.close()
+            plan=dict(dim=0,mode='outside',zones=[['chunk',0,0,0]])
+            plan['confirm']=m['prune'](path,plan,'test')['token']
+            out=io.StringIO()
+            with contextlib.redirect_stdout(out),self.assertRaises(SystemExit):
+                m['prune'](path,plan,'test')
+            self.assertIn('0xFE',out.getvalue())
+            db=LevelDB(str(path))
+            self.assertEqual(dict(db.iterate()),records)
+            db.close()
+
+    @unittest.skipUnless(LevelDB,'install amulet-leveldb')
     def test_world(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=pathlib.Path(tmp)
@@ -29,8 +49,8 @@ class Chunks(unittest.TestCase):
             a,b,c=pack(0,0),pack(-1,2),pack(-1,2,1)
             uid=b'12345678'
             shared=b'87654321'
-            keep={a+b',':b'v',c+b',':b'v',b'digp'+c:shared,b'actorprefix'+shared:b'entity',b'~local_player':b'p'}
-            records={**keep,b+b',':b'v',b+b'/\xff':b'sub',b'digp'+b:uid+shared,b'actorprefix'+uid:b'e'}
+            keep={a+b'\x77':b'protected',c+b'\x77':b'nether',a+b',':b'v',c+b',':b'v',b'digp'+c:shared,b'actorprefix'+shared:b'entity',b'~local_player':b'p'}
+            records={**keep,b+b'\x77':b'structure',b+b',':b'v',b+b'/\xff':b'sub',b'digp'+b:uid+shared,b'actorprefix'+uid:b'e'}
             db=LevelDB(str(src/'db'),True)
             for k,v in records.items():
                 db[k]=v
