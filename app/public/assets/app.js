@@ -736,7 +736,20 @@ function renderAddons(){
   if(p.category==='system'){const sys=document.createElement('div');sys.className='muted tiny';sys.textContent=tr('Als Standardpaket eingeordnet (anhand des Ordnernamens)');info.append(sys)}
   const btn=document.createElement('button');btn.className=p.active?'danger':'positive';btn.textContent=p.active?'Deaktivieren':'Aktivieren';btn.disabled=!!p.duplicate;
   btn.addEventListener('click',async()=>{if(!confirm((p.active?'Deaktivieren':'Aktivieren')+tr('? Minecraft muss gestoppt sein.')))return;try{const r=await api('addon-action',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({action:p.active?'disable':'enable',kind:p.kind,uuid:p.uuid})});showNotice(r.message||'Gespeichert');loadAddons()}catch(e){showNotice(e.message,true)}});
-  row.append(info,btn);el.append(row)
+  const actions=document.createElement('div');actions.className='actions';actions.append(btn);
+  if(p.category!=='system'){
+   const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent=tr('Löschen');
+   remove.addEventListener('click',async()=>{
+    if(!confirm('Paket „'+p.name+'“ ('+p.kind+', '+p.folder+') löschen? Minecraft muss gestoppt sein. Deaktiviere das Paket vorher in allen Welten. Eine Sicherung des Pakets wird angelegt.'))return;
+    remove.disabled=true;
+    try{
+     const result=await api('addon-action',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({action:'delete',kind:p.kind,uuid:p.uuid,folder:p.folder})});
+     showNotice(result.message);await loadAddons();
+    }catch(error){showNotice(error.message,true);remove.disabled=false}
+   });
+   actions.append(remove);
+  }
+  row.append(info,actions);el.append(row)
  }
 }
 $('addonSearch').addEventListener('input',renderAddons);
