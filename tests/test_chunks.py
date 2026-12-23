@@ -9,6 +9,31 @@ m=runpy.run_path(str(pathlib.Path(__file__).resolve().parents[1]/'system/usr-loc
 pack=lambda *n:struct.pack('<'+'i'*len(n),*n)
 
 class Chunks(unittest.TestCase):
+    def test_rename(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            root=pathlib.Path(tmp)
+            worlds=root/'worlds'
+            props=root/'server.properties'
+            props.write_bytes(b'# keep\r\nlevel-name=Test\r\nseed=5\r\n')
+            for name in ['Test','Other']:
+                path=worlds/name
+                path.mkdir(parents=True)
+                (path/'level.dat').write_bytes(b'original')
+            rename=m['rename_world']
+            with patch.dict(rename.__globals__,BASE=root,WORLDS=worlds,PROPS=props,offline=lambda:None):
+                for invalid in ['../bad','', 'Other','other','.hidden','bad\nname']:
+                    with self.assertRaises(SystemExit):
+                        rename('Test',invalid)
+                with patch('os.replace',side_effect=OSError),self.assertRaises(SystemExit):
+                    rename('Test','Rollback')
+                self.assertTrue((worlds/'Test').exists())
+                rename('Other','Backup world')
+                self.assertEqual(m['current']()[0],'Test')
+                rename('Test','Dörfchen')
+                self.assertEqual(props.read_bytes(),'# keep\r\nlevel-name=Dörfchen\r\nseed=5\r\n'.encode())
+                self.assertEqual((worlds/'Dörfchen/level.dat').read_bytes(),b'original')
+                self.assertFalse((worlds/'Test').exists())
+
     def test_bounds(self):
         test=m['zone_test']
         self.assertTrue(test(-1,0,['square',0,0,1],True))
@@ -61,12 +86,18 @@ class Chunks(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     m['chunk_copy'](dict(name='Test',mode='outside',zones=[['chunk',0,0,0]],dim=0,**extra))
                 return m['json'].loads(out.getvalue())
-            with patch.dict(m['chunk_copy'].__globals__,BASE=root,WORLDS=src.parent,offline=lambda:None):
+            with patch.dict(m['chunk_copy'].__globals__,BASE=root,WORLDS=src.parent,PROPS=root/'server.properties',offline=lambda:None):
                 plan=run()
                 self.assertEqual(plan['count'],1)
                 with self.assertRaises(SystemExit):
                     run(confirm='stale')
-                result=run(confirm=plan['token'])
+                with self.assertRaises(SystemExit):
+                    run(confirm=plan['token'],target='Other')
+                named=run(target='Test Copy')
+                result=run(confirm=named['token'],target='Test Copy')
+                self.assertEqual(result['target'],'Test Copy')
+                auto=run(confirm=plan['token'])
+                self.assertTrue(auto['target'].startswith('Chunks-'))
                 self.assertEqual(m['fingerprint'](src),before)
                 db=LevelDB(str(src.parent/result['target']/'db'))
                 self.assertEqual(dict(db.iterate()),keep)

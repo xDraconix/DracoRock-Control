@@ -562,13 +562,13 @@ if($api!==null) {
   $out=json_decode($r['out'],true);
   respond($out??['error'=>$r['err']?:'Weltaktion fehlgeschlagen'],$r['code']===0?200:409);
  }
- if($api==='world-duplicate') {
+ if($api==='world-duplicate'||$api==='world-rename') {
   if($_SERVER['REQUEST_METHOD']!=='POST'||!hash_equals(csrf(),$_SERVER['HTTP_X_CSRF_TOKEN']??''))respond(['error'=>'CSRF'],403);
   $d=json_decode(file_get_contents('php://input'),true);
   $source=$d['source']??null;$name=$d['name']??null;
   if(!is_string($source)||!is_string($name)||strlen($source)>320||strlen($name)>320)respond(['error'=>'Ungültige Eingabe'],400);
-  $r=run(['/usr/bin/sudo','-n','/usr/local/sbin/bedrock-world-manager','duplicate',$source,$name]);$out=json_decode($r['out'],true);
-  respond($out??['error'=>$r['err']?:'Duplizieren fehlgeschlagen'],$r['code']===0?200:409);
+  $r=run(['/usr/bin/sudo','-n','/usr/local/sbin/bedrock-world-manager',$api==='world-rename'?'rename':'duplicate',$source,$name]);$out=json_decode($r['out'],true);
+  respond($out??['error'=>$r['err']?:'Weltaktion fehlgeschlagen'],$r['code']===0?200:409);
  }
  if($api==='world-import') {
   if($_SERVER['REQUEST_METHOD']!=='POST'||!hash_equals(csrf(),$_SERVER['HTTP_X_CSRF_TOKEN']??''))respond(['error'=>'CSRF'],403);
@@ -641,4 +641,4 @@ if($api!==null) {
 <button type="button" id="restoreStop" class="secondary">Minecraft stoppen</button>
 <label class="restore-confirm"><input id="restoreConfirm" type="checkbox" required> Ich möchte den Inhalt der ausgewählten Zielwelt durch dieses Backup ersetzen.</label>
 <p id="restoreStatus" role="status"></p><div class="actions"><button id="restoreSubmit" type="submit" class="danger">Sichern und wiederherstellen</button><button id="restoreCancel" type="button" class="secondary">Schließen</button></div>
-</form></dialog><script src="assets/i18n.js?v=3.7.2-ui1" defer></script><script src="assets/app.js?v=3.7.2-chunks1" defer></script></body></html>
+</form></dialog><script src="assets/i18n.js?v=3.7.2-ui1" defer></script><script src="assets/app.js?v=3.7.2-names1" defer></script></body></html>

@@ -210,6 +210,60 @@ def own_tree(root):
         os.chown(folder,u,g)
         for name in files:os.chown(os.path.join(folder,name),u,g,follow_symlinks=False)
 
+def destination(name):
+    if not valid_name(name) or name.startswith('.') or len(os.fsencode(name))>255:
+        fail('Ungültiger Weltname (maximal 80 Zeichen)')
+    if WORLDS.is_symlink() or any(p.name.casefold()==name.casefold() for p in WORLDS.iterdir()):
+        fail('Weltname bereits vergeben oder Weltverzeichnis ungültig')
+    if PROPS.exists() and current()[0].casefold()==name.casefold():
+        fail('Dieser Name ist bereits für die ausgewählte Welt reserviert')
+    return WORLDS/name
+
+def move_new(src,dst):
+    import ctypes
+    libc=ctypes.CDLL(None,use_errno=True)
+    if libc.renameat2(-100,os.fsencode(src),-100,os.fsencode(dst),1)!=0:
+        fail('Umbenennen fehlgeschlagen. Zielname oder Berechtigungen prüfen.')
+
+def rename_world(source,name):
+    offline()
+    src=safe_world(source)
+    dst=destination(name)
+    if PROPS.is_symlink() or not PROPS.is_file():
+        fail('Ungültige server.properties')
+    selected,_=current()
+    tmp=None
+    try:
+        if selected==source:
+            original=PROPS.read_bytes()
+            updated=re.sub(rb'^level-name=[^\r\n]*',lambda _:b'level-name='+name.encode(),original,count=1,flags=re.M)
+            st=PROPS.stat()
+            with tempfile.NamedTemporaryFile(dir=BASE,delete=False) as f:
+                tmp=pathlib.Path(f.name)
+                f.write(updated)
+                f.flush()
+                os.fchown(f.fileno(),st.st_uid,st.st_gid)
+                os.fchmod(f.fileno(),stat.S_IMODE(st.st_mode))
+                for key in os.listxattr(PROPS):
+                    if key=='system.posix_acl_access':
+                        os.setxattr(f.fileno(),key,os.getxattr(PROPS,key))
+                os.fsync(f.fileno())
+        offline()
+        if current()[0]!=selected or (tmp and PROPS.read_bytes()!=original):
+            fail('Server-Einstellungen wurden geändert. Bitte erneut versuchen.')
+        move_new(src,dst)
+        if tmp:
+            try:
+                os.replace(tmp,PROPS)
+            except OSError:
+                move_new(dst,src)
+                raise
+    except OSError:
+        fail('Server-Einstellungen konnten nicht gespeichert werden')
+    finally:
+        if tmp:tmp.unlink(missing_ok=True)
+    print(json.dumps(dict(ok=True,message='Welt umbenannt: '+name)))
+
 def duplicate(source,target):
     offline();src=safe_world(source)
     if not valid_name(target):fail('Ungültiger Zielname')
@@ -319,6 +373,8 @@ def zone_test(x,z,zone,protect):
     return dx*dx+dz*dz<=r*r if shape=='circle' else max(dx,dz)<=r
 
 def parse_plan(data):
+    if 'target' in data and (not valid_name(data['target']) or data['target'].startswith('.')):
+        raise ValueError
     dim,mode,zones=data['dim'],data['mode'],data['zones']
     if type(dim)!=int or dim not in (0,1,2) or mode not in ('inside','outside'):
         raise ValueError
@@ -358,7 +414,7 @@ def prune(path,data,stamp):
             if remove:
                 victims.add(prefix)
             points.append([x,z,int(remove)])
-        token=hashlib.sha256(json.dumps([stamp,dim,mode,zones,points],separators=(',',':')).encode()).hexdigest()
+        token=hashlib.sha256(json.dumps([stamp,dim,mode,zones,points,data.get('target')],separators=(',',':')).encode()).hexdigest()
         if 'confirm' not in data:
             return dict(points=points,token=token,count=len(victims))
         if data['confirm']!=token or not victims or len(victims)==len(chunks):
@@ -430,8 +486,8 @@ def chunk_copy(data):
         if fingerprint(src)!=stamp:
             fail('Quelle verändert')
         if 'confirm' in data:
-            target='Chunks-'+uuid.uuid4().hex[:12]
-            os.rename(stage,WORLDS/target)
+            target=data.get('target') or 'Chunks-'+uuid.uuid4().hex[:12]
+            move_new(stage,destination(target))
             result['target']=target
         print(json.dumps(result,separators=(',',':')))
 
@@ -452,6 +508,8 @@ def chunks(raw):
         except BlockingIOError:
             fail('Chunk-Manager beschäftigt')
         offline()
+        if 'target' in data:
+            destination(data['target'])
         python,driver=chunk_runtime()
         if 'confirm' in data:
             safe_world(data["name"])
@@ -517,6 +575,12 @@ if __name__=='__main__':
     if len(sys.argv)==2 and sys.argv[1]=='list':listing()
     elif len(sys.argv)==3 and sys.argv[1]=='select':select(sys.argv[2])
     elif len(sys.argv) in (3,4) and sys.argv[1]=='create':create(sys.argv[2],sys.argv[3] if len(sys.argv)==4 else '')
+    elif len(sys.argv)==4 and sys.argv[1]=='rename':
+        import fcntl
+        with open('/run/dracorock-chunks.lock','a') as lock:
+            try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:fail('Welten-Manager beschäftigt')
+            rename_world(sys.argv[2],sys.argv[3])
     elif len(sys.argv)==4 and sys.argv[1]=='duplicate':duplicate(sys.argv[2],sys.argv[3])
     elif len(sys.argv)==3 and sys.argv[1]=='backup':backup(sys.argv[2])
     elif len(sys.argv)==4 and sys.argv[1]=='export-start':export_start(sys.argv[2],sys.argv[3])

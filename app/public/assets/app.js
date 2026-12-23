@@ -975,7 +975,7 @@ async function loadWorlds(){
    const details=[];
    if(w.game_mode)details.push('Spielmodus: '+w.game_mode);
    if(w.difficulty)details.push('Schwierigkeit: '+w.difficulty);
-   if(w.level_name&&w.level_name!==w.name)details.push('Weltname: '+w.level_name);
+   if(w.level_name&&w.level_name!==w.name)details.push((document.documentElement.lang.startsWith('en')?'Internal Bedrock name: ':'Interner Bedrock-Name: ')+w.level_name);
    meta.textContent=details.join(' · ');
    if(details.length)info.append(meta);
    const seedBox=document.createElement('div');seedBox.className='world-seed-row';
@@ -1035,7 +1035,11 @@ async function loadWorlds(){
     download.addEventListener('click',()=>worldExport(w.name,format));
     row.append(download);
    }
-   row.prepend(info);row.append(btn,copy,save,chunkButton(w.name));el.append(row)
+   row.style.flexWrap='wrap';row.prepend(info);const rename=document.createElement('button');
+   rename.className='secondary';
+   rename.textContent=document.documentElement.lang.startsWith('en')?'Rename':'Umbenennen';
+   rename.onclick=()=>worldRename(w.name,w.selected);
+   row.append(btn,rename,copy,save,chunkButton(w.name));el.append(row)
   }
  }catch(e){el.textContent='Fehler: '+e.message}
 }
@@ -1069,6 +1073,17 @@ async function worldAction(action,name,seed=''){
 $('reloadWorlds').addEventListener('click',loadWorlds);
 $('worldCreateForm').addEventListener('submit',e=>{e.preventDefault();const name=$('worldNewName').value.trim();const seed=$('worldNewSeed').value.trim();if(name)worldAction('create',name,seed)});
 
+async function worldRename(source,selected){
+ const t=(de,en)=>document.documentElement.lang.startsWith('en')?en:de;
+ const name=prompt(t('Neuer Weltname für ','New world name for ')+source,source)?.trim();
+ if(!name||name===source)return;
+ const note=selected?t('Die Welt bleibt ausgewählt. ','The world stays selected. '):'';
+ if(!confirm(source+' → '+name+'\n'+note+t('Minecraft muss gestoppt sein. Bestehende Backups behalten ihren Namen.','Stop Minecraft first. Existing backups keep their names.')))return;
+ try{
+  const d=await api('world-rename',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({source,name})});
+  showNotice(d.message);loadWorlds();
+ }catch(e){showNotice(e.message,true)}
+}
 async function worldDuplicate(source,name){
  if(!confirm('Welt "'+source+tr('" nach "')+name+tr('" duplizieren? Minecraft muss gestoppt sein.')))return;
  try{const d=await api('world-duplicate',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({source,name})});showNotice(d.message||'Dupliziert');loadWorlds()}catch(e){showNotice(e.message,true)}
@@ -1194,6 +1209,11 @@ function openChunks(name){
   for(const [key,value] of Object.entries(labels))node('option',value,el).value=key;
   return el;
  }
+ const label=node('label',t('Name der neuen Welt','New world name'),form);
+ const target=node('input','',label);
+ target.maxLength=80;
+ target.placeholder=t('Leer lassen für Chunks-…','Leave blank for Chunks-…');
+ target.style.cssText='display:block;width:100%;margin:6px 0 14px;box-sizing:border-box';
  const dim=select([t('Oberwelt','Overworld'),'Nether',t('Ende','End')]);
  const mode=select({outside:t('Zonen schützen, Rest entfernen','Keep zones, remove the rest'),inside:t('Nur in Zonen entfernen','Remove inside zones only')});
  node('p',t('Blockkoordinaten · R = Radius. Am Rand bleiben angeschnittene Chunks erhalten. Kartenklick fügt einen Chunk hinzu.','Block coordinates · R = radius. Partial edge chunks stay. Click the map to add a chunk.'),form);
@@ -1254,8 +1274,9 @@ function openChunks(name){
   if(!rows.children.length||![...rows.querySelectorAll('input')].every(i=>i.reportValidity()))return;
   const zones=[...rows.children].map(row=>[row.querySelector('select').value,...[...row.querySelectorAll('input')].map(i=>i.valueAsNumber)]);
   const body={name,dim:Number(dim.value),mode:mode.value,zones};
+  if(target.value.trim())body.target=target.value.trim();
   if(write){
-   if(!token||!confirm(status.textContent+' — '+t('Backup und neue Weltkopie erstellen?','Create backup and new world copy?')))return;
+   if(!token||!confirm((body.target||'Chunks-…')+' · '+status.textContent+' — '+t('Backup und neue Weltkopie erstellen?','Create backup and new world copy?')))return;
    body.confirm=token;
   }
   form.disabled=close.disabled=true;
