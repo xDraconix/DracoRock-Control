@@ -26,6 +26,8 @@ jobs:
           php -l app/set-password.php
       - name: Check browser JavaScript syntax
         run: node --check app/public/assets/app.js
+      - name: Test add-on removal and backup
+        run: python3 tests/test_addon_remove.py
       - name: Check Python update tools
         run: |
           python3 - <<'PY'
