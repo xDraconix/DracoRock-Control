@@ -19,6 +19,7 @@ def save(p,data):
     tmp.replace(p)
 # module os does not provide getpwnam/getgrnam
 import pwd,grp
+import fcntl, stat, tarfile
 
 def world():
     props=(BASE/'server.properties').read_text(encoding='utf-8')
@@ -89,7 +90,60 @@ def packs():
     return result
 
 def stopped():
-    if subprocess.run(['/usr/bin/systemctl','is-active','--quiet','mcbedrock.service']).returncode==0:fail('Bitte Minecraft vor Änderungen stoppen.')
+    state=subprocess.run(['/usr/bin/systemctl','show','mcbedrock.service','--property=ActiveState','--value'],capture_output=True,text=True,check=True)
+    process=subprocess.run(['/usr/bin/pgrep','-u','mcserver','-x','bedrock_server'],stdout=subprocess.DEVNULL)
+    if state.stdout.strip() not in ('inactive','failed') or process.returncode!=1:
+        fail('Bitte Minecraft vor Änderungen stoppen.')
+
+def remove_pack(kind,uid,folder):
+    stopped()
+    if kind not in ('behavior','resource') or not folder or folder in ('.','..') or any(c in folder for c in '/\\\x00'):
+        fail('Ungültiges Paket')
+    uid=str(uuid.UUID(uid))
+    matching=[p for p in packs() if p['kind']==kind and p['uuid']==uid and p['folder']==folder]
+    if len(matching)!=1:fail('Paket nicht mehr vorhanden. Bitte Liste aktualisieren.')
+    if pack_category(folder,False)=='system':fail('Standardpakete können nicht gelöscht werden.')
+    setting='world_behavior_packs.json' if kind=='behavior' else 'world_resource_packs.json'
+    worlds=BASE/'worlds'
+    if worlds.is_symlink():fail('Unsicheres Weltverzeichnis')
+    for candidate in worlds.iterdir():
+        if candidate.is_symlink():fail('Weltverzeichnis enthält einen Link')
+        if not candidate.is_dir():continue
+        path=candidate/setting
+        if path.is_symlink():fail('Welt-Paketliste ist ein Link')
+        entries=load(path,[])
+        if not isinstance(entries,list):fail('Ungültige Welt-Paketliste: '+candidate.name)
+        if any(isinstance(entry,dict) and str(entry.get('pack_id','')).lower()==uid.lower() for entry in entries):
+            fail('Paket wird von Welt „'+candidate.name+'“ verwendet. Bitte dort zuerst deaktivieren.')
+    parent=BASE/('behavior_packs' if kind=='behavior' else 'resource_packs')
+    if parent.is_symlink():fail('Unsicheres Paketverzeichnis')
+    source=parent/folder
+    before=source.lstat()
+    if not stat.S_ISDIR(before.st_mode):fail('Ungültiges Paketverzeichnis')
+    backup_root=pathlib.Path('/var/backups/bedrock-control-pro')
+    if backup_root.is_symlink():fail('Unsicheres Sicherungsverzeichnis')
+    backup_root.mkdir(mode=0o700,parents=True,exist_ok=True)
+    destination=pathlib.Path(tempfile.mkdtemp(prefix='addon-remove-',dir=backup_root))
+    archive=destination/'package.tar.gz'
+    with tarfile.open(archive,'w:gz',dereference=False) as output:
+        output.add(source,arcname=folder)
+    os.chmod(archive,0o600)
+    with tarfile.open(archive,'r:gz') as checked:
+        for item in checked:
+            if item.isfile():
+                with checked.extractfile(item) as stream:
+                    while stream.read(1024*1024):pass
+    stopped()
+    current=source.lstat()
+    if (current.st_dev,current.st_ino)!=(before.st_dev,before.st_ino):fail('Paket wurde zwischenzeitlich geändert')
+    quarantine=parent/('.panel-delete-'+uuid.uuid4().hex)
+    source.rename(quarantine)
+    try:
+        shutil.rmtree(quarantine)
+    except Exception:
+        if quarantine.exists():quarantine.rename(source)
+        raise
+    print(json.dumps({'ok':True,'message':'Paket gelöscht. Neue Version kann hochgeladen und aktiviert werden. Sicherung: '+str(archive)},ensure_ascii=False))
 
 def backup_world(w):
     stamp=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
@@ -147,7 +201,7 @@ def install(token):
         if len(candidates)>12:fail('Zu viele Pakete')
         existing=packs()
         for kind,uid,src in candidates:
-            if any(p['uuid']==uid and p['kind']==kind for p in existing):fail('Paket bereits vorhanden: '+uid+' (bitte zunächst manuell aktualisieren)')
+            if any(p['uuid']==uid and p['kind']==kind for p in existing):fail('Paket bereits vorhanden: '+uid+' – zuerst in den verwendenden Welten deaktivieren und im Add-on Manager löschen, dann erneut hochladen.')
             targetbase=BASE/('behavior_packs' if kind=='behavior' else 'resource_packs')
             targetbase.mkdir(exist_ok=True)
             dest=targetbase/('panel-'+uid)
@@ -172,6 +226,7 @@ def main():
     cmd=sys.argv[1]
     if cmd=='list' and len(sys.argv)==2:print(json.dumps({'world':world().name,'packs':packs()},ensure_ascii=False))
     elif cmd=='install' and len(sys.argv)==3:install(sys.argv[2])
+    elif cmd=='delete' and len(sys.argv)==5:remove_pack(*sys.argv[2:])
     elif cmd in ('enable','disable') and len(sys.argv)==4:
         kind,uid=sys.argv[2:]
         if kind not in ('behavior','resource'):fail('Ungültiger Pakettyp')
@@ -180,5 +235,11 @@ def main():
         change(kind,uid,cmd=='enable')
     else:fail('Ungültige Aktion')
 if __name__=='__main__':
-    try:main()
+    try:
+        if len(sys.argv)>1 and sys.argv[1]!='list':
+            with open('/var/lib/bedrock-control-pro/addon-manager.lock','a') as lock:
+                try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError:fail('Ein Add-on-Auftrag läuft bereits.')
+                main()
+        else:main()
     except Exception as e:fail(str(e))
