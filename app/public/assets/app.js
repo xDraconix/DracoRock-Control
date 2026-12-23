@@ -1035,7 +1035,7 @@ async function loadWorlds(){
     download.addEventListener('click',()=>worldExport(w.name,format));
     row.append(download);
    }
-   row.prepend(info);row.append(btn,copy,save);el.append(row)
+   row.prepend(info);row.append(btn,copy,save,chunkButton(w.name));el.append(row)
   }
  }catch(e){el.textContent='Fehler: '+e.message}
 }
@@ -1156,4 +1156,135 @@ async function refreshRestoreState(){
  $('restoreStop').disabled=stopped;
  $('restoreSubmit').disabled=!stopped||!$('restoreTarget').options.length;
  txt('restoreStatus',stopped?tr('Minecraft ist gestoppt. Die Zielwelt kann wiederhergestellt werden.'):tr('Bitte Minecraft vor der Wiederherstellung stoppen.'));
+}
+
+function chunkButton(name){
+ const button=document.createElement('button');
+ button.className='secondary';
+ button.textContent='Chunk-Manager';
+ button.onclick=()=>openChunks(name);
+ return button;
+}
+
+function openChunks(name){
+ const t=(de,en)=>document.documentElement.lang.startsWith('en')?en:de;
+ const dlg=document.createElement('dialog');
+ dlg.style.cssText='width:min(720px,94vw);max-height:90vh;overflow:auto;background:#10202a;color:#ecffff;border:1px solid #337573;border-radius:16px;padding:22px';
+ const node=(tag,text='',parent=dlg)=>{
+  const el=document.createElement(tag);
+  el.textContent=text;
+  parent.append(el);
+  return el;
+ };
+ const action=(title,fn,parent=dlg)=>{
+  const b=node('button',title,parent);
+  b.onclick=fn;
+  b.type='button';
+  return b;
+ };
+ const close=action('×',()=>dlg.close());
+ close.style.float='right';
+ close.setAttribute('aria-label',t('Schließen','Close'));
+ node('h2','Chunk-Manager · '+name);
+ node('p',t('Server vorher stoppen. Grün bleibt erhalten, Orange entfällt nur in der neuen Kopie.','Stop the server first. Green stays, orange is removed only in the new copy.'));
+ const form=node('fieldset');
+ form.style.cssText='border:0;padding:0;min-width:0';
+ function select(labels,parent=form){
+  const el=node('select','',parent);
+  for(const [key,value] of Object.entries(labels))node('option',value,el).value=key;
+  return el;
+ }
+ const dim=select([t('Oberwelt','Overworld'),'Nether',t('Ende','End')]);
+ const mode=select({outside:t('Zonen schützen, Rest entfernen','Keep zones, remove the rest'),inside:t('Nur in Zonen entfernen','Remove inside zones only')});
+ node('p',t('Blockkoordinaten · R = Radius. Am Rand bleiben angeschnittene Chunks erhalten. Kartenklick fügt einen Chunk hinzu.','Block coordinates · R = radius. Partial edge chunks stay. Click the map to add a chunk.'),form);
+ const rows=node('div','',form);
+ const canvas=node('canvas','',form);
+ canvas.width=960;canvas.height=520;
+ canvas.style.cssText='width:100%;display:block;background:#09151c;cursor:crosshair;margin:12px 0';
+ const ctx=canvas.getContext('2d');
+ let token=null,points=[],scale=1,left=0,top=0;
+ const status=node('p');
+ status.setAttribute('role','status');
+ const progress=node('progress');
+ progress.hidden=true;
+ const apply=action(t('Sichern und Kopie erstellen','Back up and create copy'),()=>request(true),form);
+ function invalidate(){
+  token=null;
+  apply.disabled=true;
+  status.textContent=t('Vorschau erforderlich','Preview required');
+  if(points.length){
+   draw(false);
+  }
+ }
+ function zone(x=0,z=0,s='square'){
+  if(rows.children.length>=64)return;
+  const row=node('div','',rows);
+  row.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0';
+  select({square:t('Quadrat','Square'),circle:t('Kreis','Circle'),chunk:'Chunk'},row).value=s;
+  for(const [label,value] of [['X',x],['Z',z],['R',s==='chunk'?0:1000]]){
+   const input=node('input','',node('label',label+' ',row));
+   input.type='number';input.required=true;input.value=value;
+   input.min=label==='R'?0:-30000000;input.max=30000000;
+   input.style.width='7em';
+  }
+  action('−',()=>{row.remove();invalidate()},row);
+  invalidate();
+ }
+ function draw(valid){
+  ctx.clearRect(0,0,960,520);
+  for(const [x,z,remove] of points){
+   ctx.fillStyle=!valid?'#718995':remove?'#fa995b':'#4bdfad';
+   ctx.fillRect((x-left)*scale,(z-top)*scale,Math.max(1,scale-.5),Math.max(1,scale-.5));
+  }
+ }
+ canvas.onclick=e=>{
+  if(!points.length||form.disabled)return;
+  const rect=canvas.getBoundingClientRect();
+  const x=Math.floor(left+(e.clientX-rect.left)*960/rect.width/scale);
+  const z=Math.floor(top+(e.clientY-rect.top)*520/rect.height/scale);
+  if(points.some(p=>p[0]===x&&p[1]===z))zone(16*x,16*z,'chunk');
+ };
+ const add=action(t('+ Zone','+ Zone'),()=>zone(),form);
+ const scan=action(t('Vorschau','Preview'),()=>request(false),form);
+ canvas.before(add,scan);
+ form.oninput=invalidate;
+ dim.onchange=()=>{points=[];draw(false);invalidate()};
+ zone();
+ async function request(write){
+  if(!rows.children.length||![...rows.querySelectorAll('input')].every(i=>i.reportValidity()))return;
+  const zones=[...rows.children].map(row=>[row.querySelector('select').value,...[...row.querySelectorAll('input')].map(i=>i.valueAsNumber)]);
+  const body={name,dim:Number(dim.value),mode:mode.value,zones};
+  if(write){
+   if(!token||!confirm(status.textContent+' — '+t('Backup und neue Weltkopie erstellen?','Create backup and new world copy?')))return;
+   body.confirm=token;
+  }
+  form.disabled=close.disabled=true;
+  progress.hidden=false;
+  status.textContent=write?t('Sichere und prüfe Kopie …','Backing up and checking copy …'):t('Analysiere Kopie …','Scanning copy …');
+  try{
+   const d=await api('chunks',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)});
+   if(write){
+    invalidate();
+    status.textContent=t('Geprüfte Kopie erstellt. Im Welten-Manager auswählen: ','Verified copy created. Select in World Manager: ')+d.target;
+    loadWorlds();
+    return;
+   }
+   points=d.points;
+   let right=-Infinity,bottom=-Infinity;
+   left=top=Infinity;
+   for(const [x,z] of points){
+    left=Math.min(left,x);top=Math.min(top,z);right=Math.max(right,x);bottom=Math.max(bottom,z);
+   }
+   scale=Math.min(960/(right-left+1),520/(bottom-top+1));
+   draw(true);
+   token=d.token;
+   apply.disabled=!d.count||d.count===points.length;
+   status.textContent=points.length+' Chunks · '+(points.length-d.count)+t(' erhalten · ',' retained · ')+d.count+t(' entfernen',' removed');
+  }catch(e){invalidate();status.textContent=e.message}
+  finally{form.disabled=close.disabled=false;progress.hidden=true}
+ }
+ dlg.oncancel=e=>{if(form.disabled)e.preventDefault()};
+ dlg.onclose=()=>dlg.remove();
+ document.body.append(dlg);
+ dlg.showModal();
 }

@@ -490,6 +490,18 @@ if($api!==null) {
   $out=json_decode($r['out'],true);
   respond($out??['error'=>$r['err']?:'Befehl fehlgeschlagen'],$r['code']===0?200:409);
  }
+ if($api==='chunks'){
+  if($_SERVER['REQUEST_METHOD']!=='POST'||!hash_equals(csrf(),$_SERVER['HTTP_X_CSRF_TOKEN']??''))respond(['error'=>'CSRF'],403);
+  $raw=file_get_contents('php://input',false,null,0,16385);
+  if(strlen($raw)>16384||!is_array(json_decode($raw,true,8)))respond(['error'=>'Invalid plan'],400);
+  session_write_close();
+  $r=run(['/usr/bin/sudo','-n','/usr/local/sbin/bedrock-world-manager','chunks',$raw]);
+  if($r['code']!==0)respond(json_decode($r['out'],true)??['error'=>'Chunk-Manager unavailable'],409);
+  header('Content-Type: application/json; charset=utf-8');
+  header('Cache-Control: no-store');
+  echo $r['out'];
+  exit;
+ }
  if($api==='worlds') {
   $r=run(['/usr/bin/sudo','-n','/usr/local/sbin/bedrock-world-manager','list']);
   $d=json_decode($r['out'],true);
@@ -629,4 +641,4 @@ if($api!==null) {
 <button type="button" id="restoreStop" class="secondary">Minecraft stoppen</button>
 <label class="restore-confirm"><input id="restoreConfirm" type="checkbox" required> Ich möchte den Inhalt der ausgewählten Zielwelt durch dieses Backup ersetzen.</label>
 <p id="restoreStatus" role="status"></p><div class="actions"><button id="restoreSubmit" type="submit" class="danger">Sichern und wiederherstellen</button><button id="restoreCancel" type="button" class="secondary">Schließen</button></div>
-</form></dialog><script src="assets/i18n.js?v=3.6.1-ui1" defer></script><script src="assets/app.js?v=3.6.1" defer></script></body></html>
+</form></dialog><script src="assets/i18n.js?v=3.6.1-ui1" defer></script><script src="assets/app.js?v=3.6.1-chunks1" defer></script></body></html>
