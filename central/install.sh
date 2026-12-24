@@ -41,6 +41,7 @@ PY
   systemctl start dracorock-agent.service
   systemctl enable --now dracorock-agent.timer dracorock-commands.socket dracorock-link.service
   systemctl restart dracorock-link.service
+  if [[ -f "$base/AGENT_VERSION" ]]; then install -m644 "$base/AGENT_VERSION" /opt/dracorock-agent/AGENT_VERSION; fi
   ;;
  *) echo 'prepare | enable client.crt ca.crt CENTRAL-IP'; exit 2;;
 esac

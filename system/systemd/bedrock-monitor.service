@@ -8,6 +8,7 @@ User=root
 Group=root
 ExecStart=/usr/local/sbin/bedrock-monitor-manager sample
 TimeoutStartSec=30
+ExecStartPost=-/usr/local/sbin/bedrock-setup-control central-sync
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=read-only

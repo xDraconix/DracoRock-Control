@@ -1337,6 +1337,7 @@ let centralConfigured=null,centralBusy=false;
 function centralState(data){
  centralConfigured=data.configured;
  txt('centralStatus',data.active?'Agent aktiv':data.configured?'Zertifikat vorhanden · Agent inaktiv':'Noch nicht gekoppelt');
+ if(data.configured)$('centralStatus').textContent+=data.agent_version?' · Agent v'+data.agent_version:' · Automatischer Versionsabgleich ausstehend';
  txt('centralPair',data.configured?'Kopplung prüfen':'Server koppeln');
 }
 function centralButtons(){

@@ -7,9 +7,12 @@ src = root/'central'
 target = root/'app/public/assets/central-agent.zip'
 helper = root/'system/usr-local-sbin/bedrock-setup-control'
 files = sorted([*src.glob('dracorock-*'),*(src/x for x in
-    ('install.sh','webpair.py','collect.py','link.py','send.py','worker.py'))])
+    ('install.sh','sync.py','webpair.py','collect.py','link.py','send.py','worker.py'))])
 buf = io.BytesIO()
 with zipfile.ZipFile(buf,'w') as archive:
+    version = zipfile.ZipInfo('AGENT_VERSION')
+    version.create_system = 3
+    archive.writestr(version,(root/'VERSION').read_text().strip()+'\n')
     for file in files:
         entry = zipfile.ZipInfo(file.name)
         entry.create_system = 3

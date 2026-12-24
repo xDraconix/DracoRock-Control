@@ -25,7 +25,9 @@ def status():
     active = configured and subprocess.run(
         ['/usr/bin/systemctl','is-active','--quiet','dracorock-link.service'],
         timeout=5).returncode == 0
-    return dict(configured=configured, active=active)
+    marker=Path('/opt/dracorock-agent/AGENT_VERSION')
+    version=marker.read_text().strip() if configured and marker.is_file() else None
+    return dict(configured=configured,active=active,agent_version=version)
 
 
 def pair(raw):

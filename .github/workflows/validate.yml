@@ -60,6 +60,8 @@ jobs:
           bash -n central/install.sh
           python3 -B central/test_worker.py
           python3 -B central/test_webpair.py
+          sudo python3 -B central/test_sync.py
+          bash -n system/usr-local-sbin/bedrock-setup-control
           python3 release-tools/build-central-agent.py --check
       - name: Test DracoRock branding and signed legacy compatibility
         run: python3 tests/test_dracorock_branding.py

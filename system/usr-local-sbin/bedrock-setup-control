@@ -2,19 +2,29 @@
 set -Eeuo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 # Keep agent code inside the verified web update, bound to this root-owned helper.
-if [[ $EUID -eq 0 && $# -eq 1 && ( "$1" == central-status || "$1" == central-pair ) ]]; then
+if [[ $EUID -eq 0 && $# -eq 1 && ( "$1" == central-status || "$1" == central-sync || "$1" == central-pair ) ]]; then
+  if [[ "$1" == central-sync ]]; then
+    [[ -f /etc/dracorock-agent/client.crt && -d /opt/dracorock-agent ]] || exit 0
+    if [[ -f /opt/dracorock-agent/AGENT_VERSION ]] && cmp -s /opt/dracorock-agent/AGENT_VERSION /opt/bedrock-control-pro/VERSION; then
+      exit 0
+    fi
+    # The monitor must not install a payload during staging or rollback.
+    state="$(systemctl show bedrock-panel-self-update.service -p SubState --value)" || exit 1
+    case "$state" in dead|failed|exited|start-post) ;; *) exit 0;; esac
+  fi
   exec /usr/bin/python3 -I -B -c "
 import hashlib,io,os,subprocess,sys,tempfile,zipfile
 from pathlib import Path
 os.umask(0o077)
-expected = 'c8899cf03d15062b6f7db214f5fdb671f82abff7d847a54d1cde75805767b567'
+expected = 'e71fd3583a6db2de82d547281bcbc19684bcf60f33746b8824275e22ab4ace46'
 data = Path('/opt/bedrock-control-pro/public/assets/central-agent.zip').read_bytes()
 if hashlib.sha256(data).hexdigest() != expected:
     sys.exit(1)
 with tempfile.TemporaryDirectory(dir='/run') as work:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         archive.extractall(work)
-    sys.exit(subprocess.call(['/usr/bin/python3','-I','-B',work+'/webpair.py',sys.argv[1]]))
+    script = '/sync.py' if sys.argv[1] == 'central-sync' else '/webpair.py'
+    sys.exit(subprocess.call(['/usr/bin/python3','-I','-B',work+script,sys.argv[1]]))
 " "$1"
 fi
 [[ $EUID -eq 0 && $# -eq 2 && "$1" == install ]] || exit 2

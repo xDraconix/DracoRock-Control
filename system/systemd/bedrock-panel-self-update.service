@@ -10,6 +10,7 @@ Group=root
 ExecStart=/usr/local/sbin/bedrock-panel-self-update-worker
 TimeoutStartSec=1200
 PrivateTmp=yes
+ExecStartPost=-/usr/local/sbin/bedrock-setup-control central-sync
 NoNewPrivileges=yes
 ProtectHome=read-only
 UMask=0077
