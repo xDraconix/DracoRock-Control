@@ -1,0 +1,14 @@
+[Unit]
+Description=Send read-only status to DracoRock Central
+Requires=dracorock-snapshot.service
+After=dracorock-snapshot.service network-online.target
+[Service]
+Type=oneshot
+User=dracorock-agent
+ExecStart=/usr/bin/python3 -I -B /opt/dracorock-agent/send.py
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+TimeoutStartSec=15

@@ -1,0 +1,10 @@
+[Unit]
+Description=Execute one allowlisted Bedrock panel request
+[Service]
+User=www-data
+Group=www-data
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/python3 -I -B /opt/dracorock-agent/worker.py
+RuntimeMaxSec=900

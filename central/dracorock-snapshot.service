@@ -1,0 +1,16 @@
+[Unit]
+Description=Read local Bedrock summary for DracoRock Central
+[Service]
+Type=oneshot
+Group=dracorock-agent
+RuntimeDirectory=dracorock-snapshot
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0027
+ExecStart=/usr/bin/python3 -I -B /opt/dracorock-agent/collect.py
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+TimeoutStartSec=12

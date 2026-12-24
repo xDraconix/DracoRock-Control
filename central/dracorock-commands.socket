@@ -1,0 +1,10 @@
+[Unit]
+Description=Local DracoRock request socket
+[Socket]
+ListenStream=/run/dracorock-commands.sock
+SocketUser=dracorock-agent
+SocketMode=0600
+Accept=yes
+MaxConnections=6
+[Install]
+WantedBy=sockets.target

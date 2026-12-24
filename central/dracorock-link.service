@@ -1,0 +1,17 @@
+[Unit]
+Description=DracoRock Central outbound command channel
+Requires=dracorock-commands.socket
+After=network-online.target dracorock-commands.socket
+[Service]
+User=dracorock-agent
+ExecStart=/usr/bin/python3 -I -B /opt/dracorock-agent/link.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+[Install]
+WantedBy=multi-user.target
