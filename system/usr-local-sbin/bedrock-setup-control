@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Keep agent code inside the verified web update, bound to this root-owned helper.
+if [[ $EUID -eq 0 && $# -eq 1 && ( "$1" == central-status || "$1" == central-pair ) ]]; then
+  exec /usr/bin/python3 -I -B -c "
+import hashlib,io,os,subprocess,sys,tempfile,zipfile
+from pathlib import Path
+os.umask(0o077)
+expected = '2682319e1f9db9d56158121e0bd77f2977d96e6e052194af8d34603e33544ae5'
+data = Path('/opt/bedrock-control-pro/public/assets/central-agent.zip').read_bytes()
+if hashlib.sha256(data).hexdigest() != expected:
+    sys.exit(1)
+with tempfile.TemporaryDirectory(dir='/run') as work:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        archive.extractall(work)
+    sys.exit(subprocess.call(['/usr/bin/python3','-I','-B',work+'/webpair.py',sys.argv[1]]))
+" "$1"
+fi
 [[ $EUID -eq 0 && $# -eq 2 && "$1" == install ]] || exit 2
 [[ "$2" =~ ^[A-Za-z0-9+/=]{1,8192}$ ]] || exit 2
 [[ ! -e /home/mcserver/minecraft_bedrock && ! -e /etc/systemd/system/mcbedrock.service ]] || { echo 'Minecraft bereits vorhanden.' >&2; exit 1; }

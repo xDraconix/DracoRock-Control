@@ -4,9 +4,9 @@ DracoRock Control verwaltet einen **Minecraft Bedrock Dedicated Server auf Debia
 
 ## Version und Hauptfunktionen
 
-v3.9.0 enthält den optionalen Agenten für DracoRock Central. [Einrichtung und Release Notes](docs/releases/v3.9.0.md).
+v3.9.1 integriert die Central-Kopplung in die Server-Einstellungen. [Einrichtung und Release Notes](docs/releases/v3.9.1.md).
 
-**DracoRock Control v3.9.0** ist der aktuelle Quellcode-Stand. Veröffentlichte stabile Pakete stehen unter [GitHub Releases](https://github.com/xDraconix/DracoRock-Control/releases/latest).
+**DracoRock Control v3.9.1** ist der aktuelle Quellcode-Stand. Veröffentlichte stabile Pakete stehen unter [GitHub Releases](https://github.com/xDraconix/DracoRock-Control/releases/latest).
 
 ### Intelligentes Live-Monitoring und Dashboard-Warnungen
 

@@ -1119,6 +1119,7 @@ $('worldImportForm').addEventListener('submit',async e=>{
 let propertiesOriginal={},propertiesRevision='';
 const propertyNames={'server-name':tr('Servername'),'level-name':tr('Weltname'),'gamemode':tr('Spielmodus'),'difficulty':tr('Schwierigkeit'),'max-players':tr('Maximale Spieler'),'server-port':tr('Server-Port (IPv4)'),'server-portv6':tr('Server-Port (IPv6)'),'online-mode':tr('Online-Modus'),'allow-cheats':tr('Cheats erlauben'),'enable-lan-visibility':'LAN-Sichtbarkeit','view-distance':'Sichtweite','tick-distance':'Simulationsdistanz','default-player-permission-level':tr('Standard-Spielerrechte'),'player-idle-timeout':'AFK-Timeout'};
 async function loadProperties(){
+ loadCentralStatus();
  const host=$('propertiesFields');host.replaceChildren();txt('propertiesState',tr('Lade server.properties …'));$('propertiesSave').disabled=true;
  try{
   const data=await api('properties-read');propertiesRevision=data.revision;propertiesOriginal={};
@@ -1330,3 +1331,43 @@ function openChunks(name){
  document.body.append(dlg);
  dlg.showModal();
 }
+
+// Central pairing never stores the webcode in browser storage or the URL.
+let centralConfigured=null,centralBusy=false;
+function centralState(data){
+ centralConfigured=data.configured;
+ txt('centralStatus',data.active?'Agent aktiv':data.configured?'Zertifikat vorhanden · Agent inaktiv':'Noch nicht gekoppelt');
+ txt('centralPair',data.configured?'Kopplung prüfen':'Server koppeln');
+}
+function centralButtons(){
+ $('centralPair').disabled=centralBusy||centralConfigured===null||!$('centralToken').value.trim();
+ $('centralRefresh').disabled=centralBusy;
+}
+async function loadCentralStatus(){
+ if(centralBusy)return;
+ centralBusy=true;centralButtons();
+ try{centralState(await api('central-status'))}
+ catch(e){centralConfigured=null;txt('centralStatus',e.message)}
+ finally{centralBusy=false;centralButtons()}
+}
+$('centralRefresh').onclick=loadCentralStatus;
+$('centralToken').oninput=centralButtons;
+$('centralHttp').hidden=window.isSecureContext;
+function clearCentral(){ $('centralToken').value='';centralButtons() }
+window.addEventListener('pagehide',clearCentral);
+window.addEventListener('hashchange',clearCentral);
+$('centralDetails').ontoggle=()=>{if(!$('centralDetails').open)clearCentral()};
+$('centralPair').onclick=async()=>{
+ if(centralBusy||centralConfigured===null)return;
+ const token=$('centralToken').value.trim();
+ clearCentral();
+ if(!/^DR1\.[A-Za-z0-9_-]{80,1600}$/.test(token)){txt('centralResult','Bitte „Webcode kopieren“ in Central verwenden.');return}
+ const host=[...atob(token.slice(4,12).replace(/-/g,'+').replace(/_/g,'/')).slice(0,4)].map(c=>c.charCodeAt(0)).join('.');
+ if(!confirm(centralConfigured?'Einmalcode bei '+host+' prüfen? Das Zertifikat bleibt erhalten.':'Central auf '+host+' erhält Verwaltungszugriff auf diesen Server, die Konsole, Welten und Backups. Jetzt koppeln?'))return;
+ centralBusy=true;centralButtons();txt('centralResult','Verbindung wird geprüft …');
+ try{
+  const result=await api('central-pair',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({token})});
+  centralState(result);txt('centralResult',result.message)
+ }catch(e){txt('centralResult',e.message)}
+ finally{centralBusy=false;centralButtons()}
+};
