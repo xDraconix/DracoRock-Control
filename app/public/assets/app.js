@@ -1039,7 +1039,14 @@ async function loadWorlds(){
    rename.className='secondary';
    rename.textContent=document.documentElement.lang.startsWith('en')?'Rename':'Umbenennen';
    rename.onclick=()=>worldRename(w.name,w.selected);
-   row.append(btn,rename,copy,save,chunkButton(w.name));el.append(row)
+   const remove=document.createElement('button');
+   const en=document.documentElement.lang.startsWith('en');
+   remove.className='danger';
+   remove.textContent=en?'Delete':'Löschen';
+   remove.disabled=!!(w.selected||d.running);
+   remove.title=w.selected?(en?'Select another world first':'Zuerst eine andere Welt auswählen'):d.running?(en?'Stop Minecraft first':'Minecraft zuerst stoppen'):(en?'Back up and delete world':'Welt sichern und löschen');
+   remove.onclick=()=>worldDelete(w.name,remove);
+   row.append(btn,rename,copy,save,chunkButton(w.name),remove);el.append(row)
   }
  }catch(e){el.textContent='Fehler: '+e.message}
 }
@@ -1073,6 +1080,20 @@ async function worldAction(action,name,seed=''){
 $('reloadWorlds').addEventListener('click',loadWorlds);
 $('worldCreateForm').addEventListener('submit',e=>{e.preventDefault();const name=$('worldNewName').value.trim();const seed=$('worldNewSeed').value.trim();if(name)worldAction('create',name,seed)});
 
+async function worldDelete(name,button){
+ const en=document.documentElement.lang.startsWith('en');
+ const confirmation=prompt(en?
+  'Delete “'+name+'”? A verified ZIP will be saved under Backups first. Type the exact world name to delete it.':
+  'Welt „'+name+'“ löschen? Vorher wird unter Backups eine geprüfte ZIP-Sicherung erstellt. Zum Löschen den genauen Weltnamen eingeben.');
+ if(confirmation===null)return;
+ if(confirmation!==name){showNotice(en?'World name does not match.':'Weltname stimmt nicht überein.',true);return}
+ button.disabled=true;
+ showNotice(en?'Checking backup …':'Sicherung wird geprüft …',false,true);
+ try{
+  const d=await api('world-delete',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({name,confirmation})});
+  showNotice(d.message);loadWorlds();
+ }catch(e){button.disabled=false;showNotice(e.message,true)}
+}
 async function worldRename(source,selected){
  const t=(de,en)=>document.documentElement.lang.startsWith('en')?en:de;
  const name=prompt(t('Neuer Weltname für ','New world name for ')+source,source)?.trim();

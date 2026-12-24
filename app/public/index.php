@@ -562,6 +562,15 @@ if($api!==null) {
   $out=json_decode($r['out'],true);
   respond($out??['error'=>$r['err']?:'Weltaktion fehlgeschlagen'],$r['code']===0?200:409);
  }
+ if($api==='world-delete') {
+  if($_SERVER['REQUEST_METHOD']!=='POST'||!hash_equals(csrf(),$_SERVER['HTTP_X_CSRF_TOKEN']??''))respond(['error'=>'CSRF'],403);
+  $d=json_decode(file_get_contents('php://input'),true);
+  $name=$d['name']??null;$confirmation=$d['confirmation']??null;
+  if(!is_string($name)||$name===''||strlen($name)>320||str_contains($name,chr(0))||$confirmation!==$name)respond(['error'=>'Weltname stimmt nicht überein'],400);
+  session_write_close();
+  $r=run(['/usr/bin/sudo','-n','/usr/local/sbin/bedrock-world-manager','delete',$name,$confirmation]);
+  respond(json_decode($r['out'],true)??['error'=>'Löschen fehlgeschlagen'],$r['code']===0?200:409);
+ }
  if($api==='world-duplicate'||$api==='world-rename') {
   if($_SERVER['REQUEST_METHOD']!=='POST'||!hash_equals(csrf(),$_SERVER['HTTP_X_CSRF_TOKEN']??''))respond(['error'=>'CSRF'],403);
   $d=json_decode(file_get_contents('php://input'),true);
@@ -641,4 +650,4 @@ if($api!==null) {
 <button type="button" id="restoreStop" class="secondary">Minecraft stoppen</button>
 <label class="restore-confirm"><input id="restoreConfirm" type="checkbox" required> Ich möchte den Inhalt der ausgewählten Zielwelt durch dieses Backup ersetzen.</label>
 <p id="restoreStatus" role="status"></p><div class="actions"><button id="restoreSubmit" type="submit" class="danger">Sichern und wiederherstellen</button><button id="restoreCancel" type="button" class="secondary">Schließen</button></div>
-</form></dialog><script src="assets/i18n.js?v=3.7.2-ui1" defer></script><script src="assets/app.js?v=3.7.2-names1" defer></script></body></html>
+</form></dialog><script src="assets/i18n.js?v=3.7.2-ui1" defer></script><script src="assets/app.js?v=3.7.2-delete1" defer></script></body></html>
