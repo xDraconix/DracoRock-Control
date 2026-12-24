@@ -82,6 +82,7 @@ jobs:
       - name: Test optional world creation seeds and API
         run: |
           python3 tests/test_world_create.py
+          python3 tests/test_world_delete.py
           node tests/test_world_create_ui.cjs
       - name: Test component update allowlist
         run: python3 tests/test_system_update_plan.py

@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 # Run the real PHP route with only its HTTP input and privileged runner replaced.
 page = (ROOT/'app/public/index.php').read_text()
-route = page.split(" if($api==='world-action') {", 1)[1].split(" if($api==='world-duplicate')", 1)[0]
+route = page.split(" if($api==='world-action') {", 1)[1].split(" if($api==='world-duplicate'", 1)[0]
 route = "if($api==='world-action') {"+route
 route = route.replace("file_get_contents('php://input')", '$argv[1]')
 harness = '''$api='world-action';
