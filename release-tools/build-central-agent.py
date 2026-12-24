@@ -11,7 +11,9 @@ files = sorted([*src.glob('dracorock-*'),*(src/x for x in
 buf = io.BytesIO()
 with zipfile.ZipFile(buf,'w') as archive:
     for file in files:
-        archive.writestr(zipfile.ZipInfo(file.name),file.read_bytes().replace(b'\r\n',b'\n'))
+        entry = zipfile.ZipInfo(file.name)
+        entry.create_system = 3
+        archive.writestr(entry,file.read_bytes().replace(b'\r\n',b'\n'))
 data = buf.getvalue()
 digest = hashlib.sha256(data).hexdigest()
 text = helper.read_text(encoding='utf8')
