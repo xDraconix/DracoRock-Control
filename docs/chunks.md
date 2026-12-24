@@ -7,7 +7,7 @@ Andere Architekturen oder Python-Versionen benötigen weiterhin einmalig `bash i
 ## Verwendung
 
 1. Minecraft über das Dashboard stoppen und bis zum Abschluss offline lassen.
-2. Unter Welten die Quellwelt und Chunk-Manager öffnen. Dimension wählen.
+2. Unter Welten die Quellwelt und Chunk-Manager öffnen. Dimension wählen. Optional einen Namen für die neue Welt eingeben. Ohne Eingabe erhält die Kopie einen Namen wie `Chunks-…`.
 3. X und Z sind Blockkoordinaten. Alle Zonen werden vereinigt. Außenmodus schützt
    jeden berührten Chunk. Innenmodus entfernt nur vollständig eingeschlossene Chunks.
    „Chunk“ wählt genau den Chunk der Koordinate, unabhängig von R.
@@ -17,7 +17,7 @@ Andere Architekturen oder Python-Versionen benötigen weiterhin einmalig `bash i
 5. Bestätigen erstellt ein Weltbackup, bearbeitet eine neue Kopie und prüft alle verbleibenden
    Schlüssel und Werte nach erneutem Öffnen. Keine automatische Umschaltung. Bei Abbruch
    Weltenliste und Backups prüfen, bevor der Vorgang wiederholt wird.
-6. Kopie Chunks-… separat auswählen und starten. Ingame Inventare, Spawn, Add-ons, Portale,
+6. Die neue Kopie separat auswählen und starten. Ingame Inventare, Spawn, Add-ons, Portale,
    Dörfer und beide Seiten der Grenzen prüfen. Zum Zurückwechseln stoppen, Original wählen,
    starten. Außerhalb der Schutzzonen können Bauwerke fehlen und Spieler in Blöcken erscheinen.
 
